@@ -2,7 +2,11 @@
 __pycache__/
 *.pyc
 .env
-results/traces/*.json
-results/traces/*.png
+results/traces/
+results/outputs/
 results/eval_results.csv
 .DS_Store
+venv/
+.pytest_cache/
+.claude/
+.superpowers/
