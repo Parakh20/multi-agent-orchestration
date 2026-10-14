@@ -1,8 +1,15 @@
 # Multi-Agent Orchestration
 
-A multi-agent system where specialized agents (research, writing, review)
-collaborate on complex tasks under an orchestrator, evaluated against a
-single-agent baseline.
+[![CI](https://github.com/Parakh20/multi-agent-orchestration/actions/workflows/ci.yml/badge.svg)](https://github.com/Parakh20/multi-agent-orchestration/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+A multi-agent system built directly on the Gemini API (no agent framework).
+An orchestrator decomposes a task, fans research out to parallel research
+agents that use web search, has a writer agent draft the result, and runs a
+bounded review/revise loop with a reviewer agent that fact-checks the draft.
+Every agent, tool call and message is traced, and a Streamlit UI shows the
+pipeline working live. An evaluation harness compares the pipeline with a
+single-agent baseline, scored by an LLM judge.
 
 ## Architecture
 
@@ -64,16 +71,31 @@ evaluation/     20 eval tasks, single-agent baseline, LLM-as-judge
 ui/             Streamlit app: submit a task, watch agents work live
 results/        traces/, outputs/, eval_results.csv (all gitignored)
 scripts/        run_eval.py — full multi-agent vs single-agent comparison
+tests/          pytest suite (offline; fake Gemini client, mocked Brave Search)
 ```
 
 ## Install and run
 
+Requires Python 3.11+.
+
 ```bash
+git clone https://github.com/Parakh20/multi-agent-orchestration.git
+cd multi-agent-orchestration
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-cp .env .env.local 2>/dev/null  # or just edit .env directly
-# Fill in GEMINI_API_KEY and BRAVE_SEARCH_API_KEY in .env
+cp .env.example .env   # then fill in GEMINI_API_KEY and BRAVE_SEARCH_API_KEY
 ```
+
+### Configuration (`.env`)
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `GEMINI_API_KEY` | yes | all agents, the orchestrator's decomposition step and the LLM judge |
+| `BRAVE_SEARCH_API_KEY` | for web search | the `web_search` tool used by research and reviewer agents |
+| `GEMINI_MODEL` | no | model for every agent (default `gemini-2.5-pro`) |
+
+See [`.env.example`](.env.example). Without keys, every agent returns a clear
+error result instead of crashing.
 
 Run any module standalone to smoke-test it (every module has a `__main__`
 guard that exercises its core behavior without crashing, even without API
@@ -101,6 +123,19 @@ review + judge per task, 20 tasks):
 ```
 
 Results are written to `results/eval_results.csv`.
+
+## Running the tests
+
+```bash
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m pytest -q
+```
+
+The suite runs offline and needs no API keys. A scripted fake of the
+google-genai client (`tests/conftest.py`) drives the agent tool-calling loop,
+the 429 retry/backoff, the orchestrator's decompose → research → write →
+review → revise flow, and the LLM judge. Brave Search is mocked with
+`httpx.MockTransport`. CI runs the suite on every push and pull request.
 
 ## Evaluation results
 
@@ -131,8 +166,9 @@ To compare arms after a run, group by `task_type` and average each
 
 ## Example execution trace
 
-A real run logs one line per event to the terminal (color-coded per agent)
-and saves the full sequence to `results/traces/{task_id}.json`:
+A run logs one line per event to the terminal (color-coded per agent) and
+saves the full sequence to `results/traces/{task_id}.json`. The trace below
+is illustrative; the numbers are not from a recorded run:
 
 ```
 [orchestrator] agent_started :: task='Write a technical overview of LoRA...'
@@ -161,9 +197,9 @@ messages, node labels carry tokens/time.
    set `name`, `role`, `system_prompt`, and `tools` in `__init__`, calling
    `super().__init__(...)`. See `agents/research_agent.py` for the pattern.
 2. Wire it into `agents/orchestrator.py`'s pipeline (or call it directly).
-3. Add a `__main__` smoke test that constructs the agent and calls `.run()`,
-   asserting `result.success or result.error` (never asserting the API
-   call succeeds, since that depends on a funded key).
+3. Add a test under `tests/` that sets `agent._client` to a
+   `FakeGenaiClient` with scripted responses (see `tests/test_agents.py`),
+   so it runs without a funded key.
 
 ## How to add a new tool
 
@@ -181,3 +217,7 @@ messages, node labels carry tokens/time.
 - `file_tools.py` confines all reads/writes to `results/outputs/` and
   rejects paths that resolve outside it.
 - Secrets live only in `.env` (gitignored); no hardcoded keys.
+
+## License
+
+[MIT](LICENSE)
